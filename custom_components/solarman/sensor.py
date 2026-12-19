@@ -90,14 +90,20 @@ class SolarmanNestedSensor(SolarmanSensorEntity):
         parent_device_info = self.coordinator.device.info.get(self.coordinator.config_entry.entry_id)
         device_serial_number, _ = self.coordinator.data[slugify(sensor["group"], "serial", "number", "sensor")]
         if not device_serial_number in self.coordinator.device.info:
-            self.coordinator.device.info[device_serial_number] = build_device_info(None, str(device_serial_number), None, None, None, parent_device_info["name"])
+            device_info = build_device_info(None, str(device_serial_number), None, None, None, get_device_info(parent_device_info, "name"))
             if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 8):
                 # via_device is deprecated since HA 2026.8 (removed in 2027.8), link the parent by its device registry id instead
-                self.coordinator.device.info[device_serial_number]["via_device_id"] = dr.async_get(self.coordinator.hass).async_get_or_create(config_entry_id = self.coordinator.config_entry.entry_id, **parent_device_info).id
+                device_registry = dr.async_get(self.coordinator.hass)
+                if hasattr(device_registry, "async_get_or_create_from_info"): # DeviceInfo is a dataclass since HA 2026.11
+                    parent_device = device_registry.async_get_or_create_from_info(config_entry_id = self.coordinator.config_entry.entry_id, device_info = parent_device_info)
+                else:
+                    parent_device = device_registry.async_get_or_create(config_entry_id = self.coordinator.config_entry.entry_id, **parent_device_info)
+                set_device_info(device_info, "via_device_id", parent_device.id)
             else:
-                self.coordinator.device.info[device_serial_number]["via_device"] = (DOMAIN, parent_device_info.get("serial_number", self.coordinator.config_entry.entry_id))
-            self.coordinator.device.info[device_serial_number]["manufacturer"] = parent_device_info["manufacturer"]
-            self.coordinator.device.info[device_serial_number]["model"] = None
+                set_device_info(device_info, "via_device", (DOMAIN, get_device_info(parent_device_info, "serial_number") or self.coordinator.config_entry.entry_id))
+            set_device_info(device_info, "manufacturer", get_device_info(parent_device_info, "manufacturer"))
+            set_device_info(device_info, "model", None)
+            self.coordinator.device.info[device_serial_number] = device_info
         self._attr_device_info = self.coordinator.device.info[device_serial_number]
         self._attr_name.replace(f"{sensor["group"]} ", '')
 

@@ -19,6 +19,11 @@ from aiohttp import ClientSession, ClientError, ContentTypeError
 from homeassistant.util import slugify as _slugify
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo, format_mac
 
+try:
+    from homeassistant.helpers.typing import Undefined as UNDEFINED # HA 2026.12+
+except ImportError:
+    from homeassistant.helpers.typing import UNDEFINED
+
 from .const import *
 
 _LOGGER = getLogger(__name__)
@@ -164,7 +169,6 @@ def build_configuration_url(host: str):
     return f"http://{host}/config_hide.html"
 
 def build_device_info(entry_id, serial, mac, host, info, name):
-    device_info = DeviceInfo()
     manufacturer = "Solarman"
     model = "Stick Logger"
 
@@ -177,15 +181,29 @@ def build_device_info(entry_id, serial, mac, host, info, name):
             manufacturer = dev_man[0].capitalize()
             model = dev_man[1].upper()
 
-    device_info["identifiers"] = ({(DOMAIN, entry_id)} if entry_id else set()) | ({(DOMAIN, serial)} if serial else set())
-    device_info["connections"] = {(CONNECTION_NETWORK_MAC, format_mac(mac))} if mac else set()
-    device_info["configuration_url"] = build_configuration_url(host) if host else None
-    device_info["manufacturer"] = manufacturer
-    device_info["serial_number"] = serial
-    device_info["model"] = model
-    device_info["name"] = name
+    # DeviceInfo is a dataclass since HA 2026.11 (dict-style access is deprecated), keyword arguments work with both the dataclass and the older TypedDict
+    return DeviceInfo(
+        identifiers = ({(DOMAIN, entry_id)} if entry_id else set()) | ({(DOMAIN, serial)} if serial else set()),
+        connections = {(CONNECTION_NETWORK_MAC, format_mac(mac))} if mac else set(),
+        configuration_url = build_configuration_url(host) if host else None,
+        manufacturer = manufacturer,
+        serial_number = serial if serial else None,
+        model = model,
+        name = name
+    )
 
-    return device_info
+def get_device_info(device_info, key: str, default = None):
+    value = device_info.get(key, default) if isinstance(device_info, dict) else getattr(device_info, key, default)
+    return default if value is UNDEFINED else value
+
+def set_device_info(device_info, key: str, value):
+    if isinstance(device_info, dict):
+        device_info[key] = value
+    else:
+        setattr(device_info, key, value)
+
+def device_info_as_dict(device_info):
+    return device_info.as_dict() if hasattr(device_info, "as_dict") else device_info
 
 def all_equals(values, value):
     return all(i == value for i in values)
